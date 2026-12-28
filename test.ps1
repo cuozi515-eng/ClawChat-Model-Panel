@@ -27,3 +27,13 @@ if($queries -ne 2){throw 'refresh failed'}
 'PASS'
 
 
+$sample=Join-Path $env:LOCALAPPDATA 'sample.toml'
+$initial="model = `"demo`"`nmodel_reasoning_effort = `"low`"`n[other]`nmodel = `"keep`""
+[IO.File]::WriteAllText($sample,$initial)
+$updated=Build 0 $initial 'demo2' 'high'
+SaveConfig $sample $initial $updated
+if(!$updated.Contains('model = "keep"') -or !$updated.Contains('model_reasoning_effort = "high"')){throw 'bad edit'}
+$conflict=$false
+try{SaveConfig $sample $initial $updated}catch{$conflict=$true}
+if(!$conflict){throw 'concurrent edit not detected'}
+'WRITE PASS'

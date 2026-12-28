@@ -37,6 +37,7 @@ function AgArguments($id,$strength){
  return $line
 }
 function Receipt($label,$modelName,$strength,$launch){
+ if($terminalMode){if($launch){Tell '已请求启动独立会话。'}else{Tell '已保存，配置和备份已回读核对。'};return}
  $win=New-Object Windows.Forms.Form
  $win.Text=if($launch){'会话启动请求'}else{'配置保存结果'}
  $win.ClientSize=New-Object Drawing.Size(490,374)
@@ -97,54 +98,107 @@ $(DshLine $eff)# PANEL END
 function Col($hex){[Drawing.ColorTranslator]::FromHtml('#'+$hex)}
 $form=New-Object Windows.Forms.Form
 if([Windows.Forms.Application]::ExecutablePath -like '*ClawPanel.exe'){$form.Icon=[Drawing.Icon]::ExtractAssociatedIcon([Windows.Forms.Application]::ExecutablePath)}
-$form.Text='ClawChat   /   模型管理器     4.0 Beta'
-$form.ClientSize=New-Object Drawing.Size(762,474)
+$form.Text='ClawPanel   /   模型管理器     5.0 Beta'
+$form.ClientSize=New-Object Drawing.Size(800,556)
 $form.StartPosition='CenterScreen'
 $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',10)
 $form.FormBorderStyle='FixedDialog'
 $form.MaximizeBox=$false
-$form.BackColor=Col 'F3F5FA'
+$form.BackColor=Col 'F2F5F8'
+$form.KeyPreview=$true
 function Box($type,$caption,$x,$y,$w,$h,$bg='FFFFFF',$fg='172540',$size=10){
  $u=New-Object ("Windows.Forms."+$type)
  $u.SetBounds($x,$y,$w,$h)
- $u.BackColor=Col $bg
- $u.ForeColor=Col $fg
+ $u.BackColor=Col $bg;$u.ForeColor=Col $fg
  $u.Font=New-Object Drawing.Font('Microsoft YaHei UI',$size)
  if($type -eq 'Label'){$u.TextAlign='MiddleLeft'}
  if($type -eq 'Button'){
   $u.FlatStyle='Flat';$u.FlatAppearance.BorderSize=0;$u.Cursor='Hand'
+  $u.UseVisualStyleBackColor=$false
  }
  if($type -eq 'ComboBox'){$u.DropDownStyle='DropDownList';$u.FlatStyle='Flat'}
  $u.Text=$caption
  $form.Controls.Add($u);$u.BringToFront()
  return $u
 }
-$nav='16213C'
-$form.add_Paint({$brush=New-Object Drawing.SolidBrush((Col $nav));$_.Graphics.FillRectangle($brush,0,0,206,474);$brush.Dispose();$_.Graphics.FillRectangle([Drawing.Brushes]::White,235,88,496,215)})
-$null=Box Label 'ClawChat' 23 20 172 43 $nav 'FFFFFF' 20
-$null=Box Label '模型管理器  ·  中文版' 26 63 167 25 $nav 'A6BADF' 9
+$nav='E3E9EF'
+$ink='12253B'
+$form.add_Paint({
+ $g=$_.Graphics
+ $brush=New-Object Drawing.SolidBrush((Col $ink))
+ $g.FillRectangle($brush,0,0,800,74)
+ $brush.Dispose()
+ $g.FillRectangle([Drawing.Brushes]::White,30,152,740,309)
+ $pen=New-Object Drawing.Pen((Col 'E3E9EF'))
+ $g.DrawLine($pen,54,376,746,376)
+ $pen.Dispose()
+})
+$brand=Box Label 'ClawPanel' 28 9 165 54 $ink 'FFFFFF' 20
+$brand.Font=New-Object Drawing.Font('Segoe UI',20,[Drawing.FontStyle]::Bold)
+$null=Box Label '模型管理器    /    5.0' 196 15 235 46 $ink '95DDD1' 10
+$badge=Box Label '' 503 18 265 38 $ink 'FFFFFF' 10
+$badge.TextAlign='MiddleRight'
 $names='Codex','Claude Code','DeepSeek','Antigravity'
-$colors='146C65','B7502D','305BD8','245875'
+$colors='087465','AB4926','305BD8','6544C4'
 $tabs=foreach($i in 0..3){
- $b=Box Button ('    '+$names[$i]) 13 (119+58*$i) 180 48 $nav 'D9E2F7' 11
- $b.TextAlign='MiddleLeft';$b.Tag=$i
- $b.add_Click({LoadBackend ([int]$this.Tag)})
+ $b=Box Button $names[$i] (30+187*$i) 91 179 45 $nav '45566C' 11
+ $b.Tag=$i;$b.add_Click({LoadBackend ([int]$this.Tag)})
  $b
 }
-$null=Box Label '本机配置   ·   自动备份' 23 410 180 32 $nav '9DB3DD' 9
-$title=Box Label '' 235 21 336 49 'F3F5FA' '172540' 19
-$badge=Box Label '' 570 32 160 30 'E4EAF7' '305BD8' 9
-$badge.TextAlign='MiddleCenter'
-
-$null=Box Label '选择模型' 257 101 189 30
-$m=Box ComboBox '' 257 137 449 32 'F1F4FA' '142340' 11
-$null=Box Label '推理强度' 257 180 190 28
-$e=Box ComboBox '' 257 214 449 32 'F1F4FA' '142340' 11
-$current=Box Label '' 257 254 454 41 'FFFFFF' '526684' 9
-$note=Box Label '' 237 310 494 78 'F3F5FA' '51627E' 10
-$reload=Box Button '刷新模型' 235 400 128 47
+$title=Box Label '模型' 54 164 205 34 'FFFFFF' $ink 11
+$source=Box Label '' 281 164 465 34 'FFFFFF' '61748A' 9
+$source.TextAlign='MiddleRight'
+$m=Box ComboBox '' 54 204 692 36 'EEF3F7' $ink 13
+$m.MaxDropDownItems=12
+$null=Box Label '推理强度' 54 249 136 32 'FFFFFF' $ink 11
+$tip=Box Label '' 195 249 551 32 'FFFFFF' '61748A' 9
+$tip.TextAlign='MiddleRight'
+$e=Box ComboBox '' 54 290 692 30
+$e.Visible=$false
+$segments=foreach($i in 0..7){
+ $q=Box Button '' 54 290 83 42 'EEF3F7' $ink 10
+ $q.Visible=$false;$q.Tag=$i
+ $q.add_Click({$e.SelectedIndex=[int]$this.Tag;SyncUI})
+ $q
+}
+function SyncUI {
+ $count=$e.Items.Count
+ if($count -gt 8){$e.Visible=$true}else{$e.Visible=$false}
+ foreach($b in $segments){
+  $k=[int]$b.Tag
+  $b.Visible=($count -le 8 -and $k -lt $count)
+  if($k -ge $count -or $count -gt 8){continue}
+  $w=[int][Math]::Floor(698/$count)
+  $b.SetBounds((54+$k*$w),289,($w-6),43)
+  $b.Text=([string]$e.Items[$k]).Replace('使用模型默认值','默认').Replace('保持原设置','保持原值')
+  $sel=$e.SelectedIndex -eq $k
+  $b.BackColor=Col $(if($sel){$colors[$script:idx]}else{'EDF2F6'})
+  $b.ForeColor=Col $(if($sel){'FFFFFF'}else{'304961'})
+  $b.Enabled=$m.Enabled
+ }
+ $tip.Text=switch($e.Text){
+  '关闭'{'关闭额外推理，适合简单请求'}
+  '低'{'日常问答，优先响应速度'}
+  '中等'{'平衡速度与推理深度'}
+  '高'{'适合编程、分析和复杂问题'}
+  '保持原设置'{'保留原有的推理偏好'}
+  '使用模型默认值'{'由客户端决定推理强度'}
+  ''{'请选择可用模型'}
+  default{'更深入的推理可能需要更多时间和额度'}
+ }
+ $hint.Text=if($script:idx -eq 3){'独立终端  ·  不更改已有会话'}elseif(!$save.Enabled){'当前配置不可写'}else{'保存前确认  ·  自动备份与回读'}
+}
+$current=Box Label '' 54 336 692 39 'FFFFFF' '375573' 9
+$note=Box Label '' 54 382 692 70 'FFFFFF' '455C70' 10
+$hint=Box Label '' 32 479 315 48 'F2F5F8' '51627E' 9
+$reload=Box Button '刷新模型   F5' 350 479 150 48 'FFFFFF' $ink
 $reload.add_Click({LoadBackend $script:idx $true})
-$save=Box Button '备份并保存' 379 400 352 47 '305BD8' 'FFFFFF' 11
+$save=Box Button '备份并保存' 512 479 258 48 '087465' 'FFFFFF' 11
+$form.add_KeyDown({
+ if($_.KeyCode -eq 'F5'){$reload.PerformClick();$_.SuppressKeyPress=$true}
+ if($_.Control -and $_.KeyCode -eq 'S'){$save.PerformClick();$_.SuppressKeyPress=$true}
+ if($_.Control -and $_.KeyValue -ge 49 -and $_.KeyValue -le 52){$tabs[($_.KeyValue-49)].PerformClick();$_.SuppressKeyPress=$true}
+})
 $cn=@{none='关闭';minimal='最低';low='低';medium='中等';high='高';xhigh='极高';max='最大';ultra='超强';persistent='持续推理';auto='自动'}
 function Zh($v){
  if(!$v){return ''}
@@ -172,7 +226,7 @@ function Levels {
   $e.SelectedIndex=0
  }else{DshLevels}
 }
-$source=Box Label '' 440 100 265 31 'FFFFFF' '526684' 9
+
 $source.TextAlign='MiddleRight'
 $agy="$HOME\AppData\Local\agy\bin\agy.exe"
 if(![IO.File]::Exists($agy)){
@@ -425,6 +479,7 @@ function DshStatus {
 }
 
 function LoadBackend($n,$force=$false){
+ try{
  RememberAgy
  StopQuery
  $m.Enabled=$true
@@ -432,11 +487,12 @@ function LoadBackend($n,$force=$false){
  $source.Text=@('来源：本机模型缓存','来源：用户配置','本机配置','账号查询')[$n]
 
  $script:idx=$n
- foreach($t in $tabs){$t.BackColor=Col $nav}
+ foreach($t in $tabs){$t.BackColor=Col $nav;$t.ForeColor=Col '45566C'}
+ $tabs[$n].ForeColor=Col 'FFFFFF'
  $tabs[$n].BackColor=Col $colors[$n]
- $title.Text=$names[$n]
+ $title.Text='选择模型'
  $badge.Text=@('Codex  ·  用户默认','Claude  ·  用户默认','ClawChat 专用配置','反重力命令行')[$n]
- $badge.ForeColor=Col $colors[$n];$save.BackColor=Col $colors[$n]
+ $badge.ForeColor=Col "95DDD1";$save.BackColor=Col $colors[$n]
  $save.Enabled=$false;$current.Text='';$m.Items.Clear();$m.Text='';$e.Items.Clear()
  $m.DropDownStyle=if($n -ge 2){'DropDown'}else{'DropDownList'}
  if($n -eq 3){
@@ -471,11 +527,11 @@ function LoadBackend($n,$force=$false){
   Levels
   $save.Enabled=$true
  }catch{$note.Text='未能读取该客户端配置。请先安装并完成初始化。'}
+ }finally{if(!$terminalMode){SyncUI}}
 }
-$m.add_SelectedIndexChanged({$last=$e.Text;Levels;if($script:idx -eq 3 -and $e.Items.Contains($last)){$e.SelectedItem=$last};if($script:idx -eq 2 -and $script:ds){DshStatus}})
-$m.add_TextChanged({if($script:idx -eq 2 -and $script:ds){DshStatus}})
-$save.add_Click({
- try{
+$m.add_SelectedIndexChanged({$last=$e.Text;Levels;if($script:idx -eq 3 -and $e.Items.Contains($last)){$e.SelectedItem=$last};if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
+$m.add_TextChanged({if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
+function ApplySelection {
   $n=$script:idx
   $chosen=$m.Text.Trim()
   if($n -eq 3){
@@ -491,7 +547,7 @@ $save.add_Click({
    if($row[2] -eq '桌面端'){
     $eff=EffortCode
     $updated=DeskBuild $script:deskRaw $row[0] $row[1] $eff
-    if([Windows.Forms.MessageBox]::Show($form,("仅修改 DeepSeek 桌面端 "+$row[0]+" / "+$row[1]+"，强度为「"+$e.Text+"」。指定强度时会补充缺失的兼容设置与档位映射。确认保存吗？"),'桌面端配置','YesNo') -ne 'Yes'){return}
+    if(!(ConfirmChange ("仅修改 DeepSeek 桌面端 "+$row[0]+" / "+$row[1]+"，强度为「"+$e.Text+"」。指定强度时会补充缺失的兼容设置与档位映射。确认保存吗？"))){return}
     SaveConfig $script:deskPath $script:deskRaw $updated
     Receipt 'DeepSeek 桌面端' ($row[0]+' / '+$row[1]) $e.Text $false
     LoadBackend 2
@@ -503,15 +559,117 @@ $save.add_Click({
   if(!$e.Text){throw '请先选择推理强度'}
   if($n -eq 2 -and ($script:raw -match '# >>> clawchat managed' -or (Get-Process ClawChat -ErrorAction SilentlyContinue))){throw '请完全退出 ClawChat，再点击「刷新模型」后保存，避免备份临时连接信息。'}
   $new=Build $n $script:raw $chosen (EffortCode)
-  if([Windows.Forms.MessageBox]::Show($form,("将 "+$names[$n]+" 默认模型设置为 "+$(if($n -eq 2){$script:route+" / "+$chosen}else{Zh $m.Text})+"，推理强度为「"+$e.Text+"」？共用此配置的会话可能受影响。"),'确认保存','YesNo') -ne 'Yes'){return}
+  if(!(ConfirmChange ("将 "+$names[$n]+" 默认模型设置为 "+$(if($n -eq 2){$script:route+" / "+$chosen}else{Zh $m.Text})+"，推理强度为「"+$e.Text+"」？共用此配置的会话可能受影响。"))){return}
   $savedModel=if($n -eq 2){$script:route+' / '+$chosen}else{$chosen}
   $savedEffort=$e.Text
   SaveConfig $script:path $script:raw $new
   Receipt $names[$n] $savedModel $savedEffort $false
   LoadBackend $n
   $note.Text='已备份并保存。请重启对应客户端并开启新会话。实际调用以会话记录为准。'
- }catch{$null=[Windows.Forms.MessageBox]::Show($_.Exception.Message)}
-})
-LoadBackend 0
-$null=$form.ShowDialog()
 
+}
+$save.add_Click({try{ApplySelection}catch{$null=[Windows.Forms.MessageBox]::Show($_.Exception.Message)}})
+function Tell([string]$line){[Console]::WriteLine($line)}
+function Pick($items,$label){
+ for($k=0;$k -lt $items.Count;$k++){Tell ("  {0,2}   {1}" -f ($k+1),$items[$k])}
+ [Console]::Write($label+'  [输入序号，回车退出]  ')
+ $ans=[Console]::ReadLine()
+ if(!$ans){return -1}
+ if($ans -notmatch '^\d+$' -or [int]$ans -lt 1 -or [int]$ans -gt $items.Count){throw '序号超出范围'}
+ return ([int]$ans-1)
+}
+function ConfirmChange($message){
+ if(!$terminalMode){return [Windows.Forms.MessageBox]::Show($form,$message,'确认保存','YesNo') -eq 'Yes'}
+ Tell $message
+ if($script:assumeYes){return $true}
+ [Console]::Write('输入 y 确认，其他输入取消  ')
+ if([Console]::ReadLine() -eq 'y'){return $true}
+ Tell '已取消。'
+ return $false
+}
+function RunCli {
+ $ids='codex','claude','deepseek','agy'
+ $cmd=$cliArgs[0]
+ if($cmd -in '--help','help','-h'){
+  Tell 'ClawPanel 5.0 Beta  /  Windows x64
+  claw                                      交互选择
+  claw list <客户端> [--refresh]            模型与当前配置
+  claw preview <客户端> <模型> <强度>       只预览
+  claw apply <客户端> <模型> <强度> [--yes] 确认后保存或启动
+客户端   codex | claude | deepseek | agy
+模型     使用 list 中的序号或完整名称，包含空格时用双引号
+强度     使用列表中的中文、对应英文代号或 default
+示例     claw list codex
+         claw preview codex 1 high
+         claw list agy --refresh
+         claw apply agy 1 high
+Antigravity 仅启动独立会话。其他客户端的共享设置可能影响多个应用。'
+  return
+ }
+ $interactive=$cliArgs.Count -eq 0
+ if($interactive){
+  Tell 'ClawPanel   /   选择客户端'
+  $n=Pick $names '客户端'
+  if($n -lt 0){return}
+ }else{
+  $n=[Array]::IndexOf($ids,[string]$cliArgs[1])
+  if($n -lt 0 -or $cmd -notin 'list','preview','apply'){throw '命令或客户端无效，请运行 claw --help'}
+  if($cmd -eq 'list'){
+   if($cliArgs.Count -ne 2 -and !($cliArgs.Count -eq 3 -and $cliArgs[2] -eq '--refresh')){throw '用法：claw list <客户端> [--refresh]'}
+  }elseif($cliArgs.Count -ne 4 -and !($cmd -eq 'apply' -and $cliArgs.Count -eq 5 -and $cliArgs[4] -eq '--yes')){throw '用法：claw preview 或 apply <客户端> <模型> <强度>'}
+ }
+ $script:assumeYes=(!$interactive -and $cliArgs.Count -eq 5 -and $cliArgs[4] -eq '--yes')
+ LoadBackend $n ($cmd -eq 'list' -and $cliArgs[2] -eq '--refresh')
+ while($timer.Enabled){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 60}
+ Tell ("{0}  /  {1}" -f $names[$n],$badge.Text)
+ Tell $current.Text
+ if(!$m.Items.Count -and $n -ne 3){throw $note.Text}
+ if($cmd -eq 'list'){
+  for($k=0;$k -lt $m.Items.Count;$k++){
+   $m.SelectedIndex=$k
+   Tell ('  {0,2}   {1}    [{2}]' -f ($k+1),$m.Text,($e.Items -join ' / '))
+  }
+  if(!$m.Items.Count){throw '列表为空，请登录后刷新。'}
+  return
+ }
+ if($interactive){
+  if(!$m.Items.Count){throw '暂无可用模型。'}
+  $index=Pick $m.Items '模型'
+  if($index -lt 0){return}
+  $m.SelectedIndex=$index
+  $levelIndex=Pick $e.Items '推理强度'
+  if($levelIndex -lt 0){return}
+  $e.SelectedIndex=$levelIndex
+ }else{
+  $modelArg=[string]$cliArgs[2]
+  if($modelArg -match '^\d+$'){
+   if([int]$modelArg -lt 1 -or [int]$modelArg -gt $m.Items.Count){throw '模型序号超出范围'}
+   $m.SelectedIndex=[int]$modelArg-1
+  }elseif($m.Items.Contains($modelArg)){$m.SelectedItem=$modelArg}
+  elseif($n -eq 3){$m.Text=$modelArg}
+  else{throw '未找到模型，请先运行 list 查看完整名称'}
+  $selection=[string]$cliArgs[3]
+  if($selection -eq 'default'){
+   if($n -eq 0){$e.SelectedItem=Zh (($script:catalog|Where-Object slug -eq $m.Text).default_reasoning_level)}else{$e.SelectedIndex=0}
+  }else{
+   $display=if($selection -eq 'off'){'关闭'}else{Zh $selection}
+   if(!$e.Items.Contains($display)){throw ('不支持该强度，可选 '+($e.Items -join ' / '))}
+   $e.SelectedItem=$display
+  }
+ }
+ if(!$save.Enabled -or !$e.Text){throw '所选配置暂不可用'}
+ Tell ($save.Text+'  ·  '+$m.Text+'  /  '+$e.Text)
+ Tell $note.Text
+ if($cmd -eq 'preview'){Tell '预览完成，未修改客户端配置。';return}
+ if($n -eq 3 -and !(ConfirmChange '启动独立 Antigravity 会话？')){return}
+ ApplySelection
+}
+
+if($terminalMode){RunCli;return}
+$save.add_EnabledChanged({SyncUI})
+$e.add_SelectedIndexChanged({SyncUI})
+$m.add_EnabledChanged({SyncUI})
+$form.add_Shown({SyncUI})
+LoadBackend 0
+SyncUI
+$null=$form.ShowDialog()
