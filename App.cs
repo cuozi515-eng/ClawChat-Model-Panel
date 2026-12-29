@@ -1,16 +1,18 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
-[assembly:AssemblyVersion("5.0.0.0")]
+[assembly:AssemblyVersion("6.1.0.0")]
 [assembly:AssemblyTitle("ClawPanel")]
 class ClawPanel {
  [STAThread] static int Main(string[] args){
-  try {
+  try { 
+   if(args.Length==1 && args[0]=="providers"){Application.EnableVisualStyles();ProviderWindow.Open(null);return 0;}
 #if CLI
    Console.OutputEncoding=new System.Text.UTF8Encoding(false);
+   if(args.Length>0 && args[0]=="api")return ProviderCli.Execute(args);
 #endif
    using(var input=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Panel.ps1")))
    using(var run=RunspaceFactory.CreateRunspace()){
@@ -38,3 +40,6 @@ class ClawPanel {
   }
  }
 }
+
+
+

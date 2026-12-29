@@ -98,7 +98,7 @@ $(DshLine $eff)# PANEL END
 function Col($hex){[Drawing.ColorTranslator]::FromHtml('#'+$hex)}
 $form=New-Object Windows.Forms.Form
 if([Windows.Forms.Application]::ExecutablePath -like '*ClawPanel.exe'){$form.Icon=[Drawing.Icon]::ExtractAssociatedIcon([Windows.Forms.Application]::ExecutablePath)}
-$form.Text='ClawPanel   /   模型管理器     5.0 Beta'
+$form.Text='ClawPanel   /   模型管理器     6.1 Beta'
 $form.ClientSize=New-Object Drawing.Size(800,556)
 $form.StartPosition='CenterScreen'
 $form.Font=New-Object Drawing.Font('Microsoft YaHei UI',10)
@@ -135,8 +135,10 @@ $form.add_Paint({
 })
 $brand=Box Label 'ClawPanel' 28 9 165 54 $ink 'FFFFFF' 20
 $brand.Font=New-Object Drawing.Font('Segoe UI',20,[Drawing.FontStyle]::Bold)
-$null=Box Label '模型管理器    /    5.0' 196 15 235 46 $ink '95DDD1' 10
-$badge=Box Label '' 503 18 265 38 $ink 'FFFFFF' 10
+$null=Box Label '模型管理器    /    6.1' 196 15 235 46 $ink '95DDD1' 10
+$apiBtn=Box Button "API 服务商" 614 16 155 41 "126F66" "FFFFFF" 10
+$apiBtn.add_Click({try{[ProviderWindow]::Open($form);LoadBackend $script:idx}catch{$null=[Windows.Forms.MessageBox]::Show($_.Exception.Message)}})
+$badge=Box Label '' 366 18 224 38 $ink 'FFFFFF' 10
 $badge.TextAlign='MiddleRight'
 $names='Codex','Claude Code','DeepSeek','Antigravity'
 $colors='087465','AB4926','305BD8','6544C4'
@@ -186,7 +188,7 @@ function SyncUI {
   ''{'请选择可用模型'}
   default{'更深入的推理可能需要更多时间和额度'}
  }
- $hint.Text=if($script:idx -eq 3){'独立终端  ·  不更改已有会话'}elseif(!$save.Enabled){'当前配置不可写'}else{'保存前确认  ·  自动备份与回读'}
+ $hint.Text=if($script:idx -eq 3){'新会话默认模型'}elseif(!$save.Enabled){'当前配置不可写'}else{'保存前确认  ·  自动备份与回读'}
 }
 $current=Box Label '' 54 336 692 39 'FFFFFF' '375573' 9
 $note=Box Label '' 54 382 692 70 'FFFFFF' '455C70' 10
@@ -244,12 +246,91 @@ function StopQuery {
  }
 }
 $form.add_FormClosed({StopQuery})
+$agyFile=Join-Path $HOME '.gemini\antigravity-cli\settings.json'
+function ReadAgyDefault {
+ $script:agyRaw=$null
+ $script:agyLabel=''
+ $script:agyBroken=$false
+ try{
+  if([IO.File]::Exists($agyFile)){
+   $script:agyRaw=[IO.File]::ReadAllText($agyFile)
+   if($script:agyRaw.Trim() -notmatch '^\{'){throw '格式错误'}
+   $info=$script:agyRaw|ConvertFrom-Json
+   $script:agyLabel=[string]$info.model
+  }
+ }catch{$script:agyBroken=$true}
+}
+function AgLabel($id,$code){
+ $null=AgArguments $id $code
+ if($code -eq '使用模型默认值'){return $id}
+ $baseLabel=($id -replace '(?i)\s+\((none|low|medium|high|xhigh|extra high|max)\)$','').Trim()
+ foreach($label in $state.models){
+  if($label -match '^(.+?)\s+\((none|low|medium|high|xhigh|extra high|max)\)$' -and $Matches[1] -eq $baseLabel){
+   $variant=$Matches[2] -replace 'extra high','xhigh'
+   if($variant -eq $code){return $label}
+  }
+ }
+ throw '列表中没有对应的完整强度标签。请选「默认」保存模型，或用「单次启动」传递强度。'
+}
+function PersistAgy {
+ if($script:agyBroken){throw '原 settings.json 无法解析，已阻止覆盖。'}
+ $target=AgLabel $m.Text.Trim() (EffortCode)
+ if(!(ConfirmChange ("将 Antigravity CLI 默认模型改为 "+$target+"？仅对后续启动生效。若账号无权限，CLI 可能回退。"))){return}
+ $obj=if($null -eq $script:agyRaw){[pscustomobject]@{}}else{$script:agyRaw|ConvertFrom-Json}
+ $obj|Add-Member -Force NoteProperty model $target
+ $json=$obj|ConvertTo-Json -Depth 100
+ if($null -eq $script:agyRaw){
+  $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($agyFile))
+  $tmp=$agyFile+'.'+[guid]::NewGuid()
+  try{[IO.File]::WriteAllText($tmp,$json);[IO.File]::Move($tmp,$agyFile)}
+  finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+ }else{SaveConfig $agyFile $script:agyRaw $json}
+ ReadAgyDefault
+ if($script:agyLabel -cne $target){throw '默认模型回读不一致，请刷新。'}
+ $m.Text=$target;$e.SelectedIndex=0
+ RememberAgy
+ $current.Text='已保存的 CLI 默认模型  ·  '+$target
+ $note.Text='配置已回读核对。请新开 CLI 会话，使用 /model 查看实际模型。已有会话和 ClawChat 可能保留自己的选择。'
+ if($terminalMode){Tell $current.Text;Tell $note.Text}
+}
+function LaunchAgy {
+ if(![IO.File]::Exists($agy)){throw '未找到 agy.exe，请安装 Antigravity CLI 或检查 PATH。'}
+ $chosen=$m.Text.Trim()
+ $effort=EffortCode
+ $runId=$chosen
+ if($effort -ne '使用模型默认值'){
+  $runId=$runId -replace '(?i)\s+\((none|low|medium|high|xhigh|extra high|max)\)$',''
+ }
+ $cmdline=AgArguments $runId $effort
+ $pr=Start-Process -FilePath $agy -ArgumentList $cmdline -WorkingDirectory $HOME -ErrorAction Stop -PassThru
+ if($pr.WaitForExit(700) -and $pr.ExitCode -ne 0){throw "启动失败（退出码 $($pr.ExitCode)）。请检查登录、模型名称和强度。"}
+ RememberAgy
+ Receipt $names[3] $chosen $e.Text $true
+}
+$once=Box Button '单次启动' 147 479 180 48 'DFE8F3' $ink 10
+$login=Box Button '登录' 30 479 105 48 'DFE8F3' $ink 10
+$once.Visible=$false;$login.Visible=$false
+$once.add_Click({try{LaunchAgy}catch{$note.Text=$_.Exception.Message}})
+$login.add_Click({try{Start-Process -FilePath $agy -ArgumentList 'login' -WorkingDirectory $HOME -ErrorAction Stop;$note.Text='请在终端完成登录，随后点击刷新模型。'}catch{$note.Text='未能打开登录终端。请先安装 Antigravity CLI。'}})
+
 function ParseModels($txt){
+ if($txt.TrimStart().StartsWith('[') -or $txt.TrimStart().StartsWith('{')){
+  try{
+   $obj=$txt|ConvertFrom-Json
+   $rows=if($obj.models){$obj.models}elseif($obj.data){$obj.data}else{$obj}
+   foreach($row in $rows){
+    $val=if($row -is [string]){$row}elseif($row.label){$row.label}elseif($row.displayName){$row.displayName}elseif($row.id){$row.id}else{$row.name}
+    if($val -match '^[a-zA-Z0-9][a-zA-Z0-9 ./_:+()-]{0,99}$'){$val}
+   }
+   return
+  }catch{}
+ }
+
  $plain=$txt -replace "\x1b\[[0-9;?]*[a-zA-Z]",''
  foreach($line in ($plain -split '\r?\n')){
-  $v=($line.Trim() -replace '^[*•>│|✓\s-]+','' -replace '\s+\((default|current|active)\)$','').Trim()
-  if($v -match '^(?i:gemini|claude|gpt|deepseek|gemma|qwen|sonnet|opus|flash|auto|antigravity|google/|anthropic/)[\w .:/()+-]{0,90}$'){ $v.Trim() }
-  elseif($v -match '^((?:gemini|claude|gpt|deepseek|gemma|qwen|antigravity)[\w./:-]+)\s+'){ $Matches[1] }
+  $v=($line.Trim() -replace '^[*•>│|✓●\s-]+','' -replace '^\d+[.)]\s+','' -replace '\s*\[(default|current|active|selected)\]$','' -replace '\s+\((default|current|active)\)$','').Trim()
+  $v=($v -split '\s*[│|]\s*|\s{2,}|\t+|\s+[—–]\s+')[0].Trim()
+  if($v -match '^(?:gemini|claude|gpt|deepseek|gemma|qwen|sonnet|opus|flash|auto|antigravity|google/|anthropic/|mistral|grok|kimi|llama|model_)[a-zA-Z0-9 ./:_()+-]{0,90}$' -and $v -notmatch '(?i)not logged|login required|^antigravity cli|^gemini api key'){$v}
  }
 }
 $cacheFile=Join-Path $env:LOCALAPPDATA 'ClawChatModelPanel\antigravity.json'
@@ -283,17 +364,21 @@ function RememberAgy {
 function ShowAgy {
  $m.Items.Clear()
  foreach($v in $state.models){$null=$m.Items.Add($v)}
- if($state.choice -and ($m.Items.Contains($state.choice) -or !$m.Items.Count)){$m.Text=$state.choice}
+ if($state.choice -and (!$m.Items.Count -or $m.Items.Contains($state.choice) -or $state.choice -eq $script:agyLabel)){$m.Text=$state.choice}
+ elseif($script:agyLabel){$m.Text=$script:agyLabel}
  elseif($m.Items.Count){$m.SelectedIndex=0}
  Levels
- if($e.Items.Contains($state.strength)){$e.SelectedItem=$state.strength}
- $m.Enabled=$true;$save.Enabled=$true
- $save.Text='用所选模型启动新会话'
+ if($m.Text -eq $state.choice -and $e.Items.Contains($state.strength)){$e.SelectedItem=$state.strength}
+ $m.Enabled=$true;$save.Enabled=$true;$once.Enabled=$true
+ $save.Text='保存 CLI 默认模型'
  $badge.Text='本地缓存'
  $source.Text='上次更新  '+$state.stamp
  $current.Text="已缓存 $($m.Items.Count) 个模型。切换账号后请手动刷新。"
- $note.Text='仅启动独立的反重力命令行会话。强度支持情况取决于模型，不修改 ClawChat 会话。'
- if(!$m.Items.Count){$badge.Text='尚无缓存';$source.Text='手动输入或刷新模型';$current.Text='请检查登录后点击刷新模型。'}
+ $note.Text='保存默认值影响新开的 CLI 会话。强度需有对应模型标签，单次启动可直接指定强度。不接管 ClawChat 中已有对话。'
+ if(!$m.Items.Count){$badge.Text='尚无缓存';$source.Text='手动输入或刷新模型';$current.Text='请先登录并刷新，或手动输入完整模型标签。'}
+ if(!$m.Items.Count -and !$m.Text){$m.Text=$script:agyLabel}
+ if($script:agyLabel){$current.Text='CLI 默认模型  ·  '+$script:agyLabel}
+ if($script:agyBroken){$note.Text='无法读取 settings.json，已禁止覆盖。'}
 }
 $form.add_FormClosing({RememberAgy})
 
@@ -301,17 +386,18 @@ function QueryAgy {
  $script:attempted=$true
  $badge.Text='正在查询账号'
  $source.Text='来源：本机 agy models'
- $save.Text='用所选模型启动新会话'
+ $save.Text='保存 CLI 默认模型'
  $current.Text='正在获取模型列表，最多等待 20 秒…'
  $note.Text='强度仅用于新开的反重力命令行会话，具体档位取决于模型。若模型名已含强度，请保留默认值。不修改 ClawChat 会话。'
  $m.DropDownStyle='DropDown'
- $m.Enabled=$false
+ $m.Enabled=$false;$once.Enabled=$false
  Levels
  try{
   $script:proc=New-Object Diagnostics.Process
   $si=$script:proc.StartInfo
   $si.FileName=$agy;$si.Arguments='models';$si.UseShellExecute=$false
   $si.CreateNoWindow=$true;$si.RedirectStandardOutput=$true;$si.RedirectStandardError=$true
+  $si.WorkingDirectory=$HOME
   $si.StandardOutputEncoding=[Text.Encoding]::UTF8
   $null=$script:proc.Start()
   $script:outTask=$script:proc.StandardOutput.ReadToEndAsync()
@@ -340,13 +426,13 @@ $timer.add_Tick({
     ShowAgy
     StoreAgy
     $badge.Text='查询成功'
-    $current.Text="查询到 $($list.Count) 个候选模型。未检测当前会话模型。"
+    if(!$script:agyLabel){$current.Text="查询到 $($list.Count) 个候选模型。未检测当前会话模型。"}
    }elseif(($errors+$outputText) -match 'not logged|unauthenticated|sign in|login required'){
-    $current.Text='未检测到登录状态。请在终端运行 agy login 后刷新。'
+    $current.Text='未检测到登录状态。请点左下角登录，或运行 agy login 后刷新。'
    }else{$current.Text='未识别到模型。请在终端检查 agy models 的输出。'}
   }
  }finally{
-  StopQuery;$m.Enabled=$true;$save.Enabled=$true
+  StopQuery;$m.Enabled=$true;$save.Enabled=$true;$once.Enabled=$true
   if($badge.Text -ne '查询成功'){
    $reason=$current.Text;ShowAgy;$current.Text=$reason
    if($state.models.Count){$badge.Text='已保留旧缓存'}
@@ -487,16 +573,19 @@ function LoadBackend($n,$force=$false){
  $source.Text=@('来源：本机模型缓存','来源：用户配置','本机配置','账号查询')[$n]
 
  $script:idx=$n
+ $once.Visible=$n -eq 3;$login.Visible=$n -eq 3;$hint.Visible=$n -ne 3
  foreach($t in $tabs){$t.BackColor=Col $nav;$t.ForeColor=Col '45566C'}
  $tabs[$n].ForeColor=Col 'FFFFFF'
  $tabs[$n].BackColor=Col $colors[$n]
  $title.Text='选择模型'
  $badge.Text=@('Codex  ·  用户默认','Claude  ·  用户默认','ClawChat 专用配置','反重力命令行')[$n]
  $badge.ForeColor=Col "95DDD1";$save.BackColor=Col $colors[$n]
- $save.Enabled=$false;$current.Text='';$m.Items.Clear();$m.Text='';$e.Items.Clear()
+ $save.Enabled=$false;$current.Text='';$m.Items.Clear();$m.Text='';$e.Items.Clear();$save.Enabled=$false
  $m.DropDownStyle=if($n -ge 2){'DropDown'}else{'DropDownList'}
  if($n -eq 3){
-  if($force -or (!$state.models.Count -and !$script:attempted)){QueryAgy}else{ShowAgy}
+  ReadAgyDefault
+  if($terminalMode -and $cliArgs.Count -ge 4 -and $cliArgs[2] -notmatch '^\d+$'){ShowAgy;return}
+  if($force -or (!$state.models.Count -and !$script:attempted -and !$script:agyLabel -and !$state.choice)){QueryAgy}else{ShowAgy}
   return
  }
  $script:path=Join-Path $HOME @('.codex\config.toml','.claude\settings.json','.dsh\profiles\clawchat\cordis.patch.yml')[$n]
@@ -522,25 +611,24 @@ function LoadBackend($n,$force=$false){
     return
    }
   }
+  if(!$m.Items.Count){throw '没有模型'}
   $current.Text='已配置    '+$(if($sel){(Zh $sel)+'    '+(Zh $script:level)}else{'使用客户端默认值'})
   if($sel){$m.Text=$sel}else{$m.SelectedIndex=0}
   Levels
   $save.Enabled=$true
- }catch{$note.Text='未能读取该客户端配置。请先安装并完成初始化。'}
+ }catch{$save.Enabled=$false;$note.Text='未能读取该客户端配置。请先安装并完成初始化。'}
  }finally{if(!$terminalMode){SyncUI}}
 }
-$m.add_SelectedIndexChanged({$last=$e.Text;Levels;if($script:idx -eq 3 -and $e.Items.Contains($last)){$e.SelectedItem=$last};if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
-$m.add_TextChanged({if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
+$m.add_SelectedIndexChanged({Levels;if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
+$m.add_TextChanged({if($script:idx -eq 3 -and $e.Items.Count -and $m.SelectedIndex -eq -1){$e.SelectedIndex=0};if($script:idx -eq 2 -and $script:ds){DshStatus};if(!$terminalMode){SyncUI}})
 function ApplySelection {
   $n=$script:idx
   $chosen=$m.Text.Trim()
   if($n -eq 3){
-   RememberAgy
-   $cmdline=AgArguments $chosen (EffortCode)
-   Start-Process -FilePath $agy -ArgumentList $cmdline -WorkingDirectory $HOME -ErrorAction Stop
-   Receipt $names[$n] $chosen $e.Text $true
+   if($terminalMode -and !$script:persistCli){LaunchAgy}else{PersistAgy}
    return
   }
+  if($n -eq 2 -and $script:raw.Contains('# CLAWPANEL API BEGIN') -and (!$script:ds.ContainsKey($chosen) -or $script:ds[$chosen][2] -ne '桌面端')){throw '请在 API 服务商中撤销同步或更换服务商。'}
   $script:route='deepseek-official'
   if($n -eq 2 -and $script:ds.ContainsKey($chosen)){
    $row=$script:ds[$chosen]
@@ -590,9 +678,17 @@ function ConfirmChange($message){
 function RunCli {
  $ids='codex','claude','deepseek','agy'
  $cmd=$cliArgs[0]
+ $script:persistCli=$cmd -eq 'set-default'
+ if($script:persistCli){
+  if($cliArgs[1] -ne 'agy'){throw 'set-default 仅支持 agy'}
+  $cmd='apply'
+ }
  if($cmd -in '--help','help','-h'){
-  Tell 'ClawPanel 5.0 Beta  /  Windows x64
+  Tell 'ClawPanel 6.1 Beta  /  Windows x64
   claw                                      交互选择
+  claw api --help                           服务商管理与同步命令
+  claw set-default agy <模型> default       保存反重力 CLI 默认模型
+  claw providers                            打开 API 管理窗口
   claw list <客户端> [--refresh]            模型与当前配置
   claw preview <客户端> <模型> <强度>       只预览
   claw apply <客户端> <模型> <强度> [--yes] 确认后保存或启动
@@ -603,7 +699,7 @@ function RunCli {
          claw preview codex 1 high
          claw list agy --refresh
          claw apply agy 1 high
-Antigravity 仅启动独立会话。其他客户端的共享设置可能影响多个应用。'
+apply agy 启动独立会话，set-default 保存后续会话默认模型。其他客户端的共享设置可能影响多个应用。'
   return
  }
  $interactive=$cliArgs.Count -eq 0
@@ -633,6 +729,12 @@ Antigravity 仅启动独立会话。其他客户端的共享设置可能影响�
   return
  }
  if($interactive){
+  if(!$m.Items.Count -and $n -eq 3){
+   [Console]::Write('模型标签（回车退出）  ')
+   $manual=[Console]::ReadLine()
+   if(!$manual){return}
+   $null=$m.Items.Add($manual)
+  }
   if(!$m.Items.Count){throw '暂无可用模型。'}
   $index=Pick $m.Items '模型'
   if($index -lt 0){return}
@@ -658,10 +760,11 @@ Antigravity 仅启动独立会话。其他客户端的共享设置可能影响�
   }
  }
  if(!$save.Enabled -or !$e.Text){throw '所选配置暂不可用'}
+ if($n -eq 3 -and !$script:persistCli){$save.Text='单次启动'}
  Tell ($save.Text+'  ·  '+$m.Text+'  /  '+$e.Text)
  Tell $note.Text
  if($cmd -eq 'preview'){Tell '预览完成，未修改客户端配置。';return}
- if($n -eq 3 -and !(ConfirmChange '启动独立 Antigravity 会话？')){return}
+ if($n -eq 3 -and !$script:persistCli -and !(ConfirmChange '启动独立 Antigravity 会话？')){return}
  ApplySelection
 }
 
@@ -673,3 +776,5 @@ $form.add_Shown({SyncUI})
 LoadBackend 0
 SyncUI
 $null=$form.ShowDialog()
+
+
